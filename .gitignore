@@ -1,0 +1,7 @@
+build_executable.bat
+build_executable.spec
+build/*
+data/*
+hooks/*
+
+dist/OptimalRadiusAssessmentTool.exe
