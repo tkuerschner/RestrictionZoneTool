@@ -6,7 +6,7 @@ The executable is split into multiple parts.
 
 ### Extract the Executable
 
-1. **Download all executable parts:**
+1. **Download all executable parts from dist:**
    - Download `OptimalRadiusAssessmentTool.zip.001` to `*.zip.003`
    - Save all parts to the same folder
 
