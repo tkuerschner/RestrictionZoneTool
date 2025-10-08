@@ -3,5 +3,4 @@ build_executable.spec
 build/*
 data/*
 hooks/*
-
-dist/OptimalRadiusAssessmentTool.exe
+dist/*
