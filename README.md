@@ -1,3 +1,6 @@
+/// NOTE: current version does not work (will be fixed ASAP) ///
+
+
 # Optimal Radius Assessment Tool
 
 ## Quick Setup
