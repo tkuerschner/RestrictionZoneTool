@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.ticker import ScalarFormatter
 import rasterio
 from rasterio.windows import from_bounds
 from rasterio.mask import mask
@@ -18,16 +19,27 @@ class RiskMappingTool:
     def __init__(self, root):
         self.root = root
         self.root.title("Optimal Radius Assessment Tool")
-        self.root.geometry("2200x1300")
+        self.root.geometry("2200x1600")
         
         # Data storage
         self.borders_gdf = None
         self.borders_comm_gdf = None
         self.current_raster = None
         self.raster_paths = {
-            5: "data/optimal_radius_map_Europe_14d_5_.tif",
-            10: "data/optimal_radius_map_Europe_14d_10_.tif",
-            15: "data/optimal_radius_map_Europe_14d_15_.tif"
+            '14d': {
+                '0.1%': "data/optimal_radius_map_Europe_14d_0.001rth.tif",
+                '1%': "data/optimal_radius_map_Europe_14d_0.01rth.tif",
+                '5%': "data/optimal_radius_map_Europe_14d_0.05rth.tif",
+                '10%': "data/optimal_radius_map_Europe_14d_0.1rth.tif",
+                '15%': "data/optimal_radius_map_Europe_14d_0.15rth.tif"
+            },
+            '21d': {
+                '0.1%': "data/optimal_radius_map_Europe_21d_0.001rth.tif",
+                '1%': "data/optimal_radius_map_Europe_21d_0.01rth.tif",
+                '5%': "data/optimal_radius_map_Europe_21d_0.05rth.tif",
+                '10%': "data/optimal_radius_map_Europe_21d_0.1rth.tif",
+                '15%': "data/optimal_radius_map_Europe_21d_0.15rth.tif"
+            }
         }
         
         # Selection variables
@@ -38,6 +50,10 @@ class RiskMappingTool:
         self.is_dragging = False
         self.current_bounds = None
         self.zoom_level = 0
+        
+        # Coordinate markers
+        self.coord_markers = []
+        self.highlighted_coords = []
         
         # UI state
         self.event_connections = []
@@ -128,14 +144,28 @@ class RiskMappingTool:
         
         ttk.Label(control_frame, text="Radius Analysis:", style='Large.TLabel').grid(row=6, column=0, sticky=tk.W, pady=(30, 10))
         
+        # Time Period selector
+        period_frame = ttk.Frame(control_frame)
+        period_frame.grid(row=7, column=0, sticky=tk.W, pady=(0, 15))
+        
+        ttk.Label(period_frame, text="Time Period:", style='Large.TLabel').grid(row=0, column=0, sticky=tk.W)
+        
+        self.period_var = tk.StringVar(value="14d")
+        self.period_combo = ttk.Combobox(period_frame, textvariable=self.period_var, 
+                                        values=["14d", "21d"], state="readonly", width=12, 
+                                        style='Large.TCombobox', height=8, font=combobox_font)
+        self.period_combo.grid(row=0, column=1, padx=(20, 0))
+        self.period_combo.configure(font=combobox_font)
+        
+        # Risk Threshold selector
         threshold_frame = ttk.Frame(control_frame)
-        threshold_frame.grid(row=7, column=0, sticky=tk.W, pady=(0, 20))
+        threshold_frame.grid(row=8, column=0, sticky=tk.W, pady=(0, 20))
         
         ttk.Label(threshold_frame, text="Risk Threshold:", style='Large.TLabel').grid(row=0, column=0, sticky=tk.W)
         
-        self.threshold_var = tk.StringVar(value="5")
+        self.threshold_var = tk.StringVar(value="5%")
         self.threshold_combo = ttk.Combobox(threshold_frame, textvariable=self.threshold_var, 
-                                           values=["5", "10", "15"], state="readonly", width=12, 
+                                           values=["0.1%", "1%", "5%", "10%", "15%"], state="readonly", width=12, 
                                            style='Large.TCombobox', height=8, font=combobox_font)
         self.threshold_combo.grid(row=0, column=1, padx=(20, 0))
         
@@ -143,9 +173,33 @@ class RiskMappingTool:
         
         self.show_raster_button = ttk.Button(control_frame, text="Show Radius Map", 
                                            command=self.show_risk_map, width=25, state="disabled", style='Large.TButton')
-        self.show_raster_button.grid(row=8, column=0, sticky=tk.W, pady=(10, 20))
+        self.show_raster_button.grid(row=9, column=0, sticky=tk.W, pady=(10, 20))
         
-        ttk.Label(control_frame, text="Outputs:", style='Large.TLabel').grid(row=9, column=0, sticky=tk.W, pady=(30, 10))
+        # Coordinate Marker section - Currently disabled
+        # ttk.Label(control_frame, text="Coordinate Marker:", style='Large.TLabel').grid(row=9, column=0, sticky=tk.W, pady=(30, 10))
+        # 
+        # coord_frame = ttk.Frame(control_frame)
+        # coord_frame.grid(row=10, column=0, sticky=tk.W, pady=(0, 10))
+        # 
+        # ttk.Label(coord_frame, text="Lon:", font=('TkDefaultFont', 24)).grid(row=0, column=0, sticky=tk.W, padx=(0, 5))
+        # self.lon_var = tk.StringVar()
+        # self.lon_entry = ttk.Entry(coord_frame, textvariable=self.lon_var, width=18, font=('TkDefaultFont', 20))
+        # self.lon_entry.grid(row=0, column=1, padx=(0, 10))
+        # 
+        # ttk.Label(coord_frame, text="Lat:", font=('TkDefaultFont', 24)).grid(row=0, column=2, sticky=tk.W, padx=(0, 5))
+        # self.lat_var = tk.StringVar()
+        # self.lat_entry = ttk.Entry(coord_frame, textvariable=self.lat_var, width=18, font=('TkDefaultFont', 20))
+        # self.lat_entry.grid(row=0, column=3)
+        # 
+        # self.highlight_button = ttk.Button(control_frame, text="Highlight Coordinate", 
+        #                                   command=self.highlight_coordinate, width=25, style='Large.TButton')
+        # self.highlight_button.grid(row=11, column=0, sticky=tk.W, pady=(0, 10))
+        # 
+        # self.clear_markers_button = ttk.Button(control_frame, text="Clear All Markers", 
+        #                                       command=self.clear_markers, width=25, style='Large.TButton')
+        # self.clear_markers_button.grid(row=12, column=0, sticky=tk.W, pady=(0, 20))
+        
+        #ttk.Label(control_frame, text="Outputs:", style='Large.TLabel').grid(row=9, column=0, sticky=tk.W, pady=(30, 10))
         
         self.save_plot_button = ttk.Button(control_frame, text="Save Plot as PNG", 
                                           command=self.save_plot, width=25, state="disabled", style='Large.TButton')
@@ -155,23 +209,27 @@ class RiskMappingTool:
                                           command=self.save_data, width=25, state="disabled", style='Large.TButton')
         self.save_data_button.grid(row=11, column=0, sticky=tk.W, pady=(0, 20))
         
-        ttk.Separator(control_frame, orient='horizontal').grid(row=12, column=0, sticky=(tk.W, tk.E), pady=(30, 30))
+        self.save_geotiff_button = ttk.Button(control_frame, text="Save as GeoTIFF", 
+                                          command=self.save_geotiff, width=25, state="disabled", style='Large.TButton')
+        self.save_geotiff_button.grid(row=12, column=0, sticky=tk.W, pady=(0, 20))
+        
+        ttk.Separator(control_frame, orient='horizontal').grid(row=13, column=0, sticky=(tk.W, tk.E), pady=(30, 30))
         
         self.status_var = tk.StringVar(value="Ready - Load data to begin")
         status_label = ttk.Label(control_frame, textvariable=self.status_var, 
                                foreground="blue", style='Large.TLabel', wraplength=400)
-        status_label.grid(row=13, column=0, sticky=tk.W, pady=(0, 30))
+        status_label.grid(row=14, column=0, sticky=tk.W, pady=(0, 30))
         
         self.info_var = tk.StringVar(value="Zoom level: Country borders")
         info_label = ttk.Label(control_frame, textvariable=self.info_var, 
                               foreground="green", font=('TkDefaultFont', 24), wraplength=400)
-        info_label.grid(row=14, column=0, sticky=tk.W, pady=(0, 30))
+        info_label.grid(row=15, column=0, sticky=tk.W, pady=(0, 30))
         
         ttk.Button(control_frame, text="Exit", command=self.exit_application, 
-                  width=25, style='Large.TButton').grid(row=15, column=0, sticky=tk.W, pady=(20, 0))
+                  width=25, style='Large.TButton').grid(row=16, column=0, sticky=tk.W, pady=(20, 0))
         
         ttk.Button(control_frame, text="About", command=self.show_about, 
-                  width=25, style='Large.TButton').grid(row=16, column=0, sticky=tk.W, pady=(10, 0))
+                  width=25, style='Large.TButton').grid(row=17, column=0, sticky=tk.W, pady=(10, 0))
         
         map_frame = ttk.LabelFrame(main_frame, text="Optimal Radius Assessment Map", padding="30")
         map_frame.grid(row=0, column=1, sticky=(tk.W, tk.E, tk.N, tk.S))
@@ -187,13 +245,18 @@ class RiskMappingTool:
     def show_initial_view(self):
         # Show initial view with borders
         if self.borders_gdf is not None:
-            self.ax.clear()
+            # Clear figure completely and recreate axes
+            self.fig.clf()
+            self.ax = self.fig.add_subplot(111)
+            
+            # Set proper layout to prevent clipping
+            self.fig.subplots_adjust(left=0.11, right=0.95, top=0.92, bottom=0.08)
             
             self.borders_gdf.plot(ax=self.ax, facecolor='lightblue', edgecolor='darkblue', 
                                  alpha=0.7, linewidth=0.5)
             
             self.ax.set_title("Optimal Radius Assessment Tool - Country Borders\n(Enable selection to choose analysis area)", 
-                             fontsize=28)
+                             fontsize=28, pad=15)
             self.ax.set_xlabel("Longitude", fontsize=28)
             self.ax.set_ylabel("Latitude", fontsize=28)
             self.ax.tick_params(axis='both', which='major', labelsize=24)
@@ -205,6 +268,7 @@ class RiskMappingTool:
             self.ax.set_ylim(bounds[1] - margin, bounds[3] + margin)
             
             self.canvas.draw()
+            self._redraw_markers()
             self.status_var.set("Ready - Enable selection to choose area")
             self.info_var.set("Zoom level: Country borders")
         else:
@@ -286,8 +350,13 @@ class RiskMappingTool:
                 messagebox.showwarning("Warning", "No commune data found in selected area")
                 return
             
-            self.ax.clear()
+            # Clear figure completely and recreate axes
+            self.fig.clf()
+            self.ax = self.fig.add_subplot(111)
             self.selection_rect = None
+            
+            # Set proper layout
+            self.fig.subplots_adjust(left=0.11, right=0.95, top=0.92, bottom=0.08)
             
             mask_gdf.plot(ax=self.ax, facecolor='lightgreen', edgecolor='darkgreen', 
                          alpha=0.7, linewidth=0.5)
@@ -297,7 +366,7 @@ class RiskMappingTool:
             self.ax.set_ylim(miny - margin, maxy + margin)
             
             self.ax.set_title(f"Optimal Radius Assessment - Commune Level (Zoom {self.zoom_level})\n"
-                             f"Communes in selected area: {len(mask_gdf)}", fontsize=29)
+                             f"Communes in selected area: {len(mask_gdf)}", fontsize=29, pad=15)
             self.ax.set_xlabel("Longitude", fontsize=28)
             self.ax.set_ylabel("Latitude", fontsize=28)
             self.ax.tick_params(axis='both', which='major', labelsize=24)
@@ -306,6 +375,7 @@ class RiskMappingTool:
             self.show_raster_button.config(state="normal")
             
             self.canvas.draw()
+            self._redraw_markers()
             
             self.status_var.set(f"Zoomed to selected area - {len(mask_gdf)} communes shown")
             self.info_var.set(f"Zoom level {self.zoom_level}: Commune borders")
@@ -320,7 +390,8 @@ class RiskMappingTool:
             return
         
         try:
-            threshold = int(self.threshold_var.get())
+            period = self.period_var.get()
+            threshold = self.threshold_var.get()
             
             original_bounds = self.current_bounds
             minx, miny, maxx, maxy = original_bounds
@@ -332,7 +403,7 @@ class RiskMappingTool:
                 # Running as script
                 app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             
-            raster_path = os.path.join(app_dir, self.raster_paths[threshold])
+            raster_path = os.path.join(app_dir, self.raster_paths[period][threshold])
             
             if not os.path.exists(raster_path):
                 messagebox.showerror("Error", f"Raster file not found: {raster_path}")
@@ -350,6 +421,7 @@ class RiskMappingTool:
                 current_xlim = self.ax.get_xlim()
                 current_ylim = self.ax.get_ylim()
                 
+                # Transform bounds from EPSG:4326 (lat/lon) to EPSG:3035 (projected) if needed
                 if src.crs and src.crs != 'EPSG:4326':
                     try:
                         from rasterio.warp import transform_bounds
@@ -389,6 +461,10 @@ class RiskMappingTool:
                         delattr(self, 'colorbar')
                     except:
                         pass
+                
+                # Clear figure completely and recreate axes
+                self.fig.clf()
+                self.ax = self.fig.add_subplot(111)
                 
                 try:
                     window = from_bounds(minx_clipped, miny_clipped, maxx_clipped, maxy_clipped, src.transform)
@@ -445,6 +521,9 @@ class RiskMappingTool:
                     vmin, vmax = np.min(valid_data), np.max(valid_data)
                     vmean = np.mean(valid_data)
                     
+                    # Clip values above 21 to 21 so they get the correct color
+                    raster_data_masked = np.ma.clip(raster_data_masked, 0, 21)
+                    
                     window_bounds = rasterio.windows.bounds(window, src.transform)
                     
                     self.ax.clear()
@@ -457,9 +536,10 @@ class RiskMappingTool:
                     cmap = plt.cm.RdYlBu_r
                     cmap.set_bad(color='lightgray', alpha=0.3)
                     
+                    # Use fixed range 0-21 for colorbar
                     im = self.ax.imshow(raster_data_masked, extent=extent, 
                                        cmap=cmap, alpha=0.8, origin='upper',
-                                       vmin=vmin, vmax=vmax)
+                                       vmin=0, vmax=21)
                     
                     if self.borders_comm_gdf is not None:
                         mask_gdf = self.borders_comm_gdf.cx[minx:maxx, miny:maxy]
@@ -474,48 +554,55 @@ class RiskMappingTool:
                     self.ax.set_xlim(final_xlim)
                     self.ax.set_ylim(final_ylim)
                     
-                    self.ax.set_title(f"Optimal restricted zone radius - Risk threshold {threshold}", 
-                                     fontsize=28)
+                    self.ax.set_title(f"Optimal restricted zone radius -\n{period} period, {threshold} risk threshold", 
+                                     fontsize=26, pad=20)
                     self.ax.set_xlabel("Longitude", fontsize=28)
                     self.ax.set_ylabel("Latitude", fontsize=28)
                     self.ax.tick_params(axis='both', which='major', labelsize=24)
                     
-                    self.fig.subplots_adjust(right=0.85)
-                    
+                    # Create colorbar (figure was already cleared, no need to remove old one)
                     try:
                         self.colorbar = self.fig.colorbar(im, ax=self.ax, label='Optimal radius [km]', 
-                                                        shrink=0.8, pad=0.05, aspect=30)
-                        self.colorbar.ax.tick_params(labelsize=20)
-                        self.colorbar.set_label('Optimal radius [km]', fontsize=24)
+                                                        shrink=0.85, pad=0.05, aspect=30)
+                        self.colorbar.ax.tick_params(labelsize=18)
+                        self.colorbar.set_label('Optimal radius [km]', fontsize=22)
                     except:
                         self.colorbar = self.fig.colorbar(im, ax=self.ax, label='Optimal radius [km]', 
-                                                        shrink=0.7, pad=0.1)
-                        self.colorbar.ax.tick_params(labelsize=20)
-                        self.colorbar.set_label('Optimal radius [km]', fontsize=24)
+                                                        shrink=0.8, pad=0.05)
+                        self.colorbar.ax.tick_params(labelsize=18)
+                        self.colorbar.set_label('Optimal radius [km]', fontsize=22)
                     
+                    # Adjust layout after colorbar is added
+                    self.fig.subplots_adjust(left=0.11, right=0.88, top=0.93, bottom=0.08)
+                    
+                    # Re-apply limits after colorbar creation
                     self.ax.set_xlim(final_xlim)
                     self.ax.set_ylim(final_ylim)
                     
                     self.save_plot_button.config(state="normal")
                     self.save_data_button.config(state="normal")
+                    self.save_geotiff_button.config(state="normal")
                     
                     self.current_raster_data = raster_data_masked
                     self.current_extent = extent
+                    self.current_transform = src.transform
+                    self.current_crs = src.crs
                     
                     self.canvas.draw()
+                    self._redraw_markers()
                     
-                    self.status_var.set(f"Optimal radius map displayed - Threshold: {threshold}")
-                    self.info_var.set(f"Risk Threshold {threshold}")
+                    self.status_var.set(f"Optimal radius map displayed - Period: {period}, Threshold: {threshold}")
+                    self.info_var.set(f"Period {period} - Risk Threshold {threshold}")
                     
                 except Exception as window_error:
-                    self._fallback_raster_display(src, minx, miny, maxx, maxy, minx_proj, miny_proj, maxx_proj, maxy_proj, threshold)
+                    self._fallback_raster_display(src, minx, miny, maxx, maxy, minx_proj, miny_proj, maxx_proj, maxy_proj, period, threshold)
                 
         except Exception as e:
             messagebox.showerror("Error", f"Failed to display risk map: {str(e)}")
             import traceback
             traceback.print_exc()
 
-    def _fallback_raster_display(self, src, minx, miny, maxx, maxy, minx_proj, miny_proj, maxx_proj, maxy_proj, threshold):
+    def _fallback_raster_display(self, src, minx, miny, maxx, maxy, minx_proj, miny_proj, maxx_proj, maxy_proj, period, threshold):
         # Fallback method for displaying raster
         try:
             if hasattr(self, 'colorbar'):
@@ -587,14 +674,20 @@ class RiskMappingTool:
             valid_data = subset_raster[valid_mask]
             vmin, vmax = np.min(valid_data), np.max(valid_data)
             
-            self.ax.clear()
+            # Clip values above 21 to 21 so they get the correct color
+            subset_raster_masked = np.ma.clip(subset_raster_masked, 0, 21)
+            
+            # Clear figure completely and recreate axes
+            self.fig.clf()
+            self.ax = self.fig.add_subplot(111)
             
             cmap = plt.cm.RdYlBu_r
             cmap.set_bad(color='lightgray', alpha=0.3)
             
+            # Use fixed range 0-21 for colorbar
             im = self.ax.imshow(subset_raster_masked, extent=[minx, maxx, miny, maxy], 
                                cmap=cmap, alpha=0.8, origin='upper',
-                               vmin=vmin, vmax=vmax)
+                               vmin=0, vmax=21)
             
             if self.borders_comm_gdf is not None:
                 mask_gdf = self.borders_comm_gdf.cx[minx:maxx, miny:maxy]
@@ -609,37 +702,45 @@ class RiskMappingTool:
             self.ax.set_xlim(final_xlim)
             self.ax.set_ylim(final_ylim)
             
-            self.ax.set_title(f"Optimal restricted zone radius - Threshold {threshold}", 
-                             fontsize=28)
+            self.ax.set_title(f"Optimal restricted zone radius -\n{period} period, {threshold} risk threshold", 
+                             fontsize=26, pad=20)
             self.ax.set_xlabel("Longitude", fontsize=28)
             self.ax.set_ylabel("Latitude", fontsize=28)
             self.ax.tick_params(axis='both', which='major', labelsize=24)
             
-            self.fig.tight_layout()
-            
+            # Create colorbar (figure was already cleared)
             try:
-                cbar_ax = self.fig.add_axes([0.92, 0.2, 0.02, 0.6])
-                self.colorbar = self.fig.colorbar(im, cax=cbar_ax, label='Optimal radius [km]')
-                self.colorbar.ax.tick_params(labelsize=20)
-                self.colorbar.set_label('Optimal radius [km]', fontsize=24)
+                self.colorbar = self.fig.colorbar(im, ax=self.ax, label='Optimal radius [km]', 
+                                                shrink=0.85, pad=0.05)
+                self.colorbar.ax.tick_params(labelsize=18)
+                self.colorbar.set_label('Optimal radius [km]', fontsize=22)
             except:
-                self.colorbar = self.fig.colorbar(im, ax=self.ax, label='Optimal radius [km]', shrink=0.8)
-                self.colorbar.ax.tick_params(labelsize=20)
-                self.colorbar.set_label('Optimal radius [km]', fontsize=24)
+                self.colorbar = self.fig.colorbar(im, ax=self.ax, label='Optimal radius [km]', 
+                                                shrink=0.8, pad=0.05)
+                self.colorbar.ax.tick_params(labelsize=18)
+                self.colorbar.set_label('Optimal radius [km]', fontsize=22)
             
+            # Adjust layout after colorbar is added
+            self.fig.subplots_adjust(left=0.11, right=0.88, top=0.93, bottom=0.08)
+            
+            # Re-apply limits after layout adjustment
             self.ax.set_xlim(final_xlim)
             self.ax.set_ylim(final_ylim)
             
             self.save_plot_button.config(state="normal")
             self.save_data_button.config(state="normal")
+            self.save_geotiff_button.config(state="normal")
             
             self.current_raster_data = subset_raster_masked
             self.current_extent = [minx, maxx, miny, maxy]
+            self.current_transform = transform
+            self.current_crs = src.crs
             
             self.canvas.draw()
+            self._redraw_markers()
             
-            self.status_var.set(f"Optimal radius map displayed (fallback) - Threshold: {threshold}")
-            self.info_var.set(f"Risk Threshold {threshold}")
+            self.status_var.set(f"Optimal radius map displayed (fallback) - Period: {period}, Threshold: {threshold}")
+            self.info_var.set(f"Period {period} - Risk Threshold {threshold}")
             
         except Exception as fallback_error:
             messagebox.showerror("Error", f"Both primary and fallback raster display methods failed: {fallback_error}")
@@ -724,6 +825,228 @@ class RiskMappingTool:
                 messagebox.showerror("Error", f"Failed to save data: {str(e)}")
                 import traceback
                 traceback.print_exc()
+
+    def save_geotiff(self):
+        # Save current view as GeoTIFF raster file
+        if not hasattr(self, 'current_raster_data') or self.current_raster_data is None:
+            messagebox.showwarning("Warning", "No Optimal radius map to save. Please display an optimal radius map first.")
+            return
+        
+        file_path = filedialog.asksaveasfilename(
+            title="Save view as GeoTIFF",
+            defaultextension=".tif",
+            filetypes=[("GeoTIFF files", "*.tif"), ("All files", "*.*")]
+        )
+        
+        if file_path:
+            try:
+                raster_data = self.current_raster_data
+                extent = self.current_extent
+                
+                # Convert to float32 to ensure compatibility with NaN
+                if np.ma.is_masked(raster_data):
+                    # Get the data and convert to float32
+                    data_array = raster_data.data.astype(np.float32)
+                    # Apply the mask by setting masked values to NaN
+                    data_array[raster_data.mask] = np.nan
+                else:
+                    data_array = raster_data.astype(np.float32)
+                
+                height, width = data_array.shape
+                
+                # extent = [minx, maxx, miny, maxy]
+                minx, maxx, miny, maxy = extent
+                pixel_width = (maxx - minx) / width
+                pixel_height = (maxy - miny) / height
+                
+                # For rasterio, transform is (pixel_width, 0, minx, 0, -pixel_height, maxy)
+                from rasterio.transform import from_bounds
+                transform = from_bounds(minx, miny, maxx, maxy, width, height)
+                
+                # Determine CRS - default to EPSG:3035 if not set
+                crs = getattr(self, 'current_crs', 'EPSG:3035')
+                if crs is None:
+                    crs = 'EPSG:3035'
+                
+                # Use float32 dtype and NaN as nodata value
+                with rasterio.open(
+                    file_path,
+                    'w',
+                    driver='GTiff',
+                    height=height,
+                    width=width,
+                    count=1,
+                    dtype=rasterio.float32,
+                    crs=crs,
+                    transform=transform,
+                    compress='lzw',
+                    nodata=np.nan
+                ) as dst:
+                    dst.write(data_array, 1)
+                    dst.set_band_description(1, 'Optimal radius [km]')
+                
+                messagebox.showinfo("Success", f"GeoTIFF saved to {file_path}")
+                self.status_var.set(f"GeoTIFF saved: {os.path.basename(file_path)}")
+            except Exception as e:
+                messagebox.showerror("Error", f"Failed to save GeoTIFF: {str(e)}")
+                import traceback
+                traceback.print_exc()
+
+    def highlight_coordinate(self):
+        """Highlight a coordinate on the map with zoom-level appropriate markers"""
+        try:
+            # Parse coordinates
+            lon_str = self.lon_var.get().strip()
+            lat_str = self.lat_var.get().strip()
+            
+            if not lon_str or not lat_str:
+                messagebox.showwarning("Warning", "Please enter both longitude and latitude values")
+                return
+            
+            lon = float(lon_str)
+            lat = float(lat_str)
+            
+            # Note: No strict coordinate range validation since the map may use projected coordinates
+            # with values outside the typical -180/180, -90/90 geographic range
+            
+            # Check if coordinate is within current view
+            xlim = self.ax.get_xlim()
+            ylim = self.ax.get_ylim()
+            
+            if not (xlim[0] <= lon <= xlim[1] and ylim[0] <= lat <= ylim[1]):
+                response = messagebox.askyesno(
+                    "Coordinate Outside View",
+                    f"The coordinate ({lon}, {lat}) is outside the current view.\n\n"
+                    "Do you want to zoom to this location?"
+                )
+                if response:
+                    # Zoom to the coordinate with appropriate margins
+                    margin = max(abs(xlim[1] - xlim[0]), abs(ylim[1] - ylim[0])) * 0.1
+                    self.ax.set_xlim(lon - margin, lon + margin)
+                    self.ax.set_ylim(lat - margin, lat + margin)
+            
+            # Calculate marker size based on current view extent
+            marker_size = self._calculate_marker_size()
+            
+            # Add the coordinate to our list
+            self.highlighted_coords.append((lon, lat))
+            
+            # Draw marker (cross with circle)
+            # Circle marker
+            circle = plt.Circle((lon, lat), marker_size, color='red', fill=False, 
+                              linewidth=3, zorder=10)
+            self.ax.add_patch(circle)
+            self.coord_markers.append(circle)
+            
+            # Cross lines
+            cross_line1 = self.ax.plot([lon - marker_size, lon + marker_size], 
+                                      [lat, lat], 'r-', linewidth=3, zorder=10)[0]
+            cross_line2 = self.ax.plot([lon, lon], 
+                                      [lat - marker_size, lat + marker_size], 'r-', linewidth=3, zorder=10)[0]
+            self.coord_markers.append(cross_line1)
+            self.coord_markers.append(cross_line2)
+            
+            # Add text label
+            text_offset = marker_size * 1.5
+            text = self.ax.text(lon + text_offset, lat + text_offset, 
+                              f'({lon:.4f}, {lat:.4f})',
+                              fontsize=16, color='red', weight='bold',
+                              bbox=dict(boxstyle='round,pad=0.5', facecolor='white', 
+                                      edgecolor='red', alpha=0.8),
+                              zorder=11)
+            self.coord_markers.append(text)
+            
+            self.canvas.draw()
+            self.status_var.set(f"Coordinate marked: ({lon:.4f}, {lat:.4f})")
+            
+        except ValueError:
+            messagebox.showerror("Error", "Invalid coordinate format. Please enter numeric values.")
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to highlight coordinate: {str(e)}")
+            import traceback
+            traceback.print_exc()
+
+    def _calculate_marker_size(self):
+        """Calculate appropriate marker size based on current view extent"""
+        xlim = self.ax.get_xlim()
+        ylim = self.ax.get_ylim()
+        
+        # Calculate view extent
+        x_extent = abs(xlim[1] - xlim[0])
+        y_extent = abs(ylim[1] - ylim[0])
+        avg_extent = (x_extent + y_extent) / 2
+        
+        # Scale marker size: larger views need larger markers
+        # Base size is 1% of the average extent
+        marker_size = avg_extent * 0.01
+        
+        # Clamp to reasonable bounds
+        marker_size = max(0.01, min(marker_size, 2.0))
+        
+        return marker_size
+
+    def clear_markers(self):
+        """Clear all coordinate markers from the map"""
+        try:
+            for marker in self.coord_markers:
+                try:
+                    marker.remove()
+                except (ValueError, AttributeError):
+                    pass
+            
+            self.coord_markers = []
+            self.highlighted_coords = []
+            self.canvas.draw()
+            self.status_var.set("All coordinate markers cleared")
+            
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to clear markers: {str(e)}")
+
+    def _redraw_markers(self):
+        """Redraw all coordinate markers after view changes (to rescale them)"""
+        if not self.highlighted_coords:
+            return
+        
+        try:
+            # Clear existing marker graphics
+            for marker in self.coord_markers:
+                try:
+                    marker.remove()
+                except (ValueError, AttributeError):
+                    pass
+            self.coord_markers = []
+            
+            # Recalculate marker size for current zoom level
+            marker_size = self._calculate_marker_size()
+            
+            # Redraw all markers
+            for lon, lat in self.highlighted_coords:
+                # Circle marker
+                circle = plt.Circle((lon, lat), marker_size, color='red', fill=False, 
+                                  linewidth=3, zorder=10)
+                self.ax.add_patch(circle)
+                self.coord_markers.append(circle)
+                
+                # Cross lines
+                cross_line1 = self.ax.plot([lon - marker_size, lon + marker_size], 
+                                          [lat, lat], 'r-', linewidth=3, zorder=10)[0]
+                cross_line2 = self.ax.plot([lon, lon], 
+                                          [lat - marker_size, lat + marker_size], 'r-', linewidth=3, zorder=10)[0]
+                self.coord_markers.append(cross_line1)
+                self.coord_markers.append(cross_line2)
+                
+                # Add text label
+                text_offset = marker_size * 1.5
+                text = self.ax.text(lon + text_offset, lat + text_offset, 
+                                  f'({lon:.4f}, {lat:.4f})',
+                                  fontsize=16, color='red', weight='bold',
+                                  bbox=dict(boxstyle='round,pad=0.5', facecolor='white', 
+                                          edgecolor='red', alpha=0.8),
+                                  zorder=11)
+                self.coord_markers.append(text)
+                
+        except Exception as e:
+            print(f"Error redrawing markers: {e}")
 
     def on_press(self, event):
         # Handle mouse press events
@@ -815,11 +1138,9 @@ class RiskMappingTool:
         self.event_connections.clear()
 
     def exit_application(self):
-        # Exit the application
         self.root.quit()
 
     def show_about(self):
-        # Show about information
         about_message = (
             "Optimal Radius Assessment Tool\n"
             "Version 1.0\n"
@@ -836,6 +1157,7 @@ class RiskMappingTool:
             "3. Choose a risk threshold\n"
             "4. Display the optimal radius map\n"
             "5. Save plots or export data as needed\n\n"
+            "Note: Radius values above 20 km are colored the same for visualization purposes."
         )
         
         about_window = tk.Toplevel(self.root)
